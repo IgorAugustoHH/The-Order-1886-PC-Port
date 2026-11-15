@@ -70,6 +70,21 @@ OrderDlss::OrderDlss(const Instance& instance_, Scheduler& scheduler_,
     if (!enabled) {
         return;
     }
+    // bbport: the scene is reduced for DLSS and only DLSS brings it back to full size (the
+    // resolve ends the reduced scene whether it runs or not). Without DLSS (AMD, Intel, a
+    // Linux build) the whole game stayed at the preset's size, e.g. 1280x534 for Quality:
+    // a soft picture everywhere, worst through the aim's depth of field. The game's own
+    // resolve and TAA at its full resolution then, as with order_aa=game.
+    if (!prep_only) {
+        const Dlss* dlss = Dlss::Get();
+        if (!dlss || !dlss->Available()) {
+            const std::string problem = dlss ? dlss->Problem() : std::string{};
+            std::printf("Order DLSS: not available (%s); the game's own resolution and TAA\n",
+                        problem.empty() ? "no DLSS on this GPU or build" : problem.c_str());
+            enabled = false;
+            return;
+        }
+    }
     if (const int preset = prep_only ? 0 : ModePreset()) {
         scaled = true;
         scene_size = SceneResolution::ForPreset(preset, SceneResolution::GameSize());
