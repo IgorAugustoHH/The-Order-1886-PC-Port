@@ -10,6 +10,17 @@ if (NOT CMAKE_BUILD_TYPE)
 endif()
 # Frame pointers keep the loader's thread dumps (watchdog, SIGUSR2 sampling) walkable.
 add_compile_options(-fno-omit-frame-pointer)
+# bbport: libc++ 23 (MSYS2 CLANG64, 2026-11-05) stopped including <cstdlib>, <cmath>, <new>,
+# <cwchar> through other standard headers. Several third-party sources (sirit, the FidelityFX
+# SDK) relied on that and no longer built; every C++ file gets them, as before the update.
+if(MINGW)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdlib>"
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cmath>"
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include new>"
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cwchar>"
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include stdlib.h>")
+endif()
 
 # bbport: link-time optimization (BB_LTO, default on) and profile-guided optimization
 # (BB_PGO: off, generate = instrumented build writing into BB_PGO_DIR, use = build with that
