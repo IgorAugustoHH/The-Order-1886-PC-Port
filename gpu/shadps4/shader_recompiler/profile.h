@@ -3,9 +3,21 @@
 
 #pragma once
 
+#include <cstdlib>
 #include "common/types.h"
 
 namespace Shader {
+
+/// bbport: buffers of 2-byte elements read by 16-bit word, so the 2-byte part of their guest
+/// offset is kept where the storage alignment is 4 (AMD). BB_U16_OFFSETS=0 turns it off for
+/// A/B tests; the shader cache version follows it, so both builds of a shader never mix.
+inline bool U16OffsetsEnabled() {
+    static const bool value = [] {
+        const char* env = std::getenv("BB_U16_OFFSETS");
+        return !env || env[0] != '0';
+    }();
+    return value;
+}
 
 struct Profile {
     u32 max_viewport_width{};

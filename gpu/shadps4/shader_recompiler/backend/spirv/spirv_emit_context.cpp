@@ -233,14 +233,22 @@ Id EmitContext::GetBufferSize(const u32 sharp_idx) {
 }
 
 void EmitContext::DefineBufferProperties() {
-    if (!profile.needs_buffer_offsets) {
-        return;
-    }
     for (u32 i = 0; i < buffers.size(); i++) {
         auto& buffer = buffers[i];
         const auto& desc = info.buffers[i];
         const u32 binding = buffer.binding;
         if (buffer.buffer_type != BufferType::Guest) {
+            continue;
+        }
+        // bbport (from the mateussmeneses port, after TdlifePeng 7d8d5af): The Order's compute
+        // shaders read constant buffers of 2-byte elements whose guest base is only 2-byte
+        // aligned. The host binds them at the 4-byte aligned address below and pushes the
+        // remaining 2 bytes as the buffer offset, but on GPUs with a 4-byte storage alignment
+        // (AMD: needs_buffer_offsets is false) the shader never read that offset and every
+        // value came 2 bytes off. Such buffers always get their word offset.
+        const bool needs_u16 =
+            Shader::U16OffsetsEnabled() && desc.GetSharp(info).GetElementSize() == 2;
+        if (!profile.needs_buffer_offsets && !needs_u16) {
             continue;
         }
 
@@ -255,7 +263,7 @@ void EmitContext::DefineBufferProperties() {
         Name(buf_offset, fmt::format("buf{}_off", binding));
         buffer.Offset(PointerSize::B8) = buf_offset;
 
-        if (True(desc.used_types & IR::Type::U16)) {
+        if (needs_u16 || True(desc.used_types & IR::Type::U16)) {
             const Id buf_word_offset{OpShiftRightLogical(U32[1], buf_offset, ConstU32(1U))};
             Name(buf_word_offset, fmt::format("buf{}_word_off", binding));
             buffer.Offset(PointerSize::B16) = buf_word_offset;
@@ -895,7 +903,9 @@ void EmitContext::DefineBuffers() {
             spv_buffer.Alias(PointerType::F32) =
                 DefineBuffer(desc.is_written, is_coherent, 2, desc.buffer_type, F32[1]);
         }
-        if (True(desc.used_types & IR::Type::U16)) {
+        // bbport: 2-byte element buffers are read through 16-bit words (EmitReadConstBuffer).
+        if ((Shader::U16OffsetsEnabled() && buf_sharp.GetElementSize() == 2) ||
+            True(desc.used_types & IR::Type::U16)) {
             spv_buffer.Alias(PointerType::U16) =
                 DefineBuffer(desc.is_written, is_coherent, 1, desc.buffer_type, U16);
         }

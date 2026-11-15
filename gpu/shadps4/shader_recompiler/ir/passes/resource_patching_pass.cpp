@@ -294,7 +294,13 @@ void PatchImageSharp(const ResourceDiscovery& resource, Info& info, Descriptors&
         case IR::Opcode::ImageSampleRaw: {
             IR::F32 fmaskx = ir.BitCast<IR::F32>(ir.Imm32(0x76543210));
             IR::F32 fmasky = ir.BitCast<IR::F32>(ir.Imm32(0xfedcba98));
-            inst.ReplaceUsesWith(ir.CompositeConstruct(fmaskx, fmasky));
+            // bbport: the replaced read returns 4 components and its users extract up to .w;
+            // a 2-component value made the SPIR-V invalid (OpCompositeExtract index 2 of a
+            // vec2). NVIDIA's driver took it silently, RADV's spirv_to_nir rejected it and the
+            // driver crashed (The Order compute shader 0x804aeead, a garbage T# that decodes as
+            // an FMask format). Missing components read as 0, as on the hardware.
+            inst.ReplaceUsesWith(
+                ir.CompositeConstruct(fmaskx, fmasky, ir.Imm32(0.f), ir.Imm32(0.f)));
             return;
         }
         case IR::Opcode::ImageQueryLod:

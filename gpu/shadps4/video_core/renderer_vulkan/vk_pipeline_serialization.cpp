@@ -21,6 +21,7 @@
 #include "core/emulator_settings.h"
 #include "shader_recompiler/frontend/fetch_shader.h"
 #include "shader_recompiler/info.h"
+#include "shader_recompiler/profile.h"
 #include "video_core/cache_storage.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
@@ -29,7 +30,10 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 10u; // bbport: + upstream #5348 indirect ids, #5352 sharp pattern
+// bbport: 10 = + upstream #5348 indirect ids, #5352 sharp pattern; 11 = 2-byte element buffers
+// read by word and FMask reads with 4 components. BB_U16_OFFSETS=0 (A/B tests) gets its own
+// version, so its shaders never mix with the default ones in the cache.
+static const u32 ShaderBinaryVersion = Shader::U16OffsetsEnabled() ? 11u : 1011u;
 static constexpr u32 ShaderMetaVersion = 13u; // SRT recovery ABI; older executables reject new readers
 static constexpr u32 PipelineKeyVersion = 6u; // bbport: stage hashes are content keys
 } // namespace Serialization
