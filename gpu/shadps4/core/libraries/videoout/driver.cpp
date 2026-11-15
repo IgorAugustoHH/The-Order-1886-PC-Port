@@ -35,8 +35,27 @@ extern std::atomic<u64> g_bb_compile_ns;
 extern std::atomic<u32> g_bb_compiles;
 } // namespace Vulkan
 
+#ifdef _WIN32
 /// bbport (src/compat_win.c): key pressed while the game window has the focus.
 extern "C" int bb_key_pressed(int vk);
+#else
+#include <SDL3/SDL_keyboard.h>
+/// bbport: Linux counterpart of src/compat_win.c's bb_key_pressed, from SDL's keyboard state
+/// (which only follows keys while the game window has the focus). Only the function keys
+/// VK_F1..VK_F12 (0x70..0x7B) are mapped; any other key reads as not pressed.
+static int bb_key_pressed(int vk) {
+    static bool was_down[12];
+    if (vk < 0x70 || vk > 0x7B) {
+        return 0;
+    }
+    const int index = vk - 0x70;
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+    const bool down = keys && keys[SDL_SCANCODE_F1 + index];
+    const bool pressed = down && !was_down[index];
+    was_down[index] = down;
+    return pressed;
+}
+#endif
 
 namespace Libraries::VideoOut {
 

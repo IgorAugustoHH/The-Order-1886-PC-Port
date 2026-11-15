@@ -93,6 +93,40 @@ void runtime_file_configure(const char *app0,const char *user) {
         runtime_file_mount(guest,path);
     }
 }
+#ifndef _WIN32
+/* The PS4 file system ignores letter case, as Windows does: The Order asks for
+ * "_data/<id>/ps4/gpu/..." while the dump's folder is "ps4/GPU". On a case-sensitive host,
+ * a path that does not exist is matched component by component (after the mount's own
+ * prefix) against the directory entries, ignoring case. Components with no match are left
+ * as they are (a new file keeps the name the game gave it). */
+static void match_case(char *path,size_t prefix) {
+    struct stat s;
+    if (!stat(path,&s)) return;
+    char *component=path+prefix;
+    while (*component=='/') ++component;
+    while (*component) {
+        char *end=strchr(component,'/');
+        if (end) *end=0;
+        if (stat(path,&s)) {
+            char saved=component[-1];
+            component[-1]=0;
+            DIR *d=opendir(component-1==path ? "/" : path);
+            component[-1]=saved;
+            struct dirent *e;
+            int found=0;
+            while (d && (e=readdir(d)))
+                if (strlen(e->d_name)==strlen(component) && !strcasecmp(e->d_name,component)) {
+                    memcpy(component,e->d_name,strlen(component)); found=1; break;
+                }
+            if (d) closedir(d);
+            if (!found) { if (end) *end='/'; return; }
+        }
+        if (!end) return;
+        *end='/';
+        component=end+1;
+    }
+}
+#endif
 /* Resolve a guest path to a host path; returns 0 or a host errno. */
 static int translate(const char *guest,char *out,size_t size) {
     if (!guest || !*guest) return ENOENT;
@@ -110,7 +144,13 @@ static int translate(const char *guest,char *out,size_t size) {
     int result=0;
     if (!m) result=ENOENT;
     else if ((size_t)snprintf(out,size,"%s%s",m->host,buffer+best)>=size) result=ENAMETOOLONG;
+#ifndef _WIN32
+    size_t prefix=m ? strlen(m->host) : 0;
+#endif
     pthread_mutex_unlock(&lock);
+#ifndef _WIN32
+    if (!result) match_case(out,prefix);
+#endif
     if (result==ENOENT) fprintf(stderr,"Runtime: no mount for guest path %s\n",guest);
     return result;
 }

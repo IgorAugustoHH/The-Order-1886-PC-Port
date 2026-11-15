@@ -318,7 +318,7 @@ void Menu() {
 
     if (BbSettings::OrderNeedsRestart()) {
         ImGui::Spacing();
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
                            L("As alterações serão aplicadas após reiniciar", "Changes apply after a restart"));
         if (ImGui::Button(L("Aplicar e reiniciar o jogo", "Apply and restart the game"))) {
             BbSettings::Save();
@@ -331,7 +331,7 @@ void Menu() {
         keep_open = false;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled(L("As configurações são salvas ao fechar o menu", "Settings are saved when the menu closes"));
+    ImGui::TextDisabled("%s", L("As configurações são salvas ao fechar o menu", "Settings are saved when the menu closes"));
     ImGui::End();
     if (!keep_open) {
         SetOpen(false);

@@ -24,6 +24,7 @@
 #include <execinfo.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <pthread.h>
 #endif
 
 typedef struct { uint64_t address, size, flags; } Segment;
@@ -390,8 +391,17 @@ void runtime_restart(void) {
     /* The new launch waits for this process's GPU device to go away (run.py --after). */
     TerminateProcess(GetCurrentProcess(),0);
 #else
-    puts("Runtime: restarting through run.sh");
+    /* bbport: the TOport launcher (run.py) sets BB_RESTART_COMMAND on Linux too: the same
+     * launch again (settings from bbport.ini), waiting for this process (--after). Without it
+     * (run.sh), the port's own script. */
+    const char *command=getenv("BB_RESTART_COMMAND");
     syscall(SYS_close_range, 3u, ~0u, 0u);
+    if (command && *command) {
+        puts("Runtime: restarting through run.py");
+        fflush(NULL);
+        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+    }
+    puts("Runtime: restarting through run.sh");
     execlp("bash", "bash", "run.sh", (char *)NULL);
     perror("runtime_restart: exec");
     _exit(1);
@@ -425,6 +435,42 @@ static DWORD WINAPI ram_guard(LPVOID arg) {
         Sleep(250);
     }
     return 0;
+}
+#else
+/* bbport: Linux counterpart of the Windows RAM guard above. Without it the kernel's OOM
+ * killer (or swap thrashing) ends the game with nothing in the log. MemAvailable from
+ * /proc/meminfo; same BB_RAM_GUARD_MB limit and log lines. */
+static unsigned long long meminfo_kib(const char *text, const char *key) {
+    const char *p = strstr(text, key);
+    return p ? strtoull(p + strlen(key), NULL, 10) : 0;
+}
+static void *ram_guard(void *arg) {
+    const unsigned long long limit = (unsigned long long)(uintptr_t)arg << 20;
+    unsigned low = 0, ticks = 0;
+    for (;;) {
+        char text[4096];
+        int fd = open("/proc/meminfo", O_RDONLY);
+        ssize_t n = fd >= 0 ? read(fd, text, sizeof(text) - 1) : -1;
+        if (fd >= 0) close(fd);
+        if (n > 0) {
+            text[n] = 0;
+            const unsigned long long avail = meminfo_kib(text, "MemAvailable:") << 10;
+            const unsigned long long total = meminfo_kib(text, "MemTotal:") << 10;
+            const unsigned long long swap = meminfo_kib(text, "SwapFree:") << 10;
+            if (++ticks % 120 == 0)
+                printf("Memory: system RAM %llu MiB free of %llu, swap %llu MiB free\n",
+                       avail >> 20, total >> 20, swap >> 20);
+            low = avail < limit ? low + 1 : 0;
+            if (low >= 4) {
+                fprintf(stderr, "STOP: system RAM almost exhausted (%llu MiB free, guard %llu MiB);"
+                        " quitting before the system stops responding\n", avail >> 20, limit >> 20);
+                fflush(stderr); fflush(stdout);
+                _exit(3);
+            }
+        }
+        usleep(250000);
+    }
+    return NULL;
 }
 #endif
 
@@ -507,6 +553,19 @@ int main(int argc, char **argv) {
     }
     (void)timeout_seconds; /* no watchdog on Windows */
 #else
+    {
+        const char *guard = getenv("BB_RAM_GUARD_MB");
+        const unsigned long guard_mb = guard ? strtoul(guard, NULL, 10) : 700;
+        pthread_t thread;
+        pthread_attr_t attr;
+        if (guard_mb && !pthread_attr_init(&attr)) {
+            pthread_attr_setstacksize(&attr, 64 * 1024);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            if (!pthread_create(&thread, &attr, ram_guard, (void *)(uintptr_t)guard_mb))
+                pthread_setname_np(thread, "bb:RamGuard");
+            pthread_attr_destroy(&attr);
+        }
+    }
     page_size = (size_t)sysconf(_SC_PAGESIZE);
     struct sigaction sa = {0}; sa.sa_sigaction = fault; sa.sa_flags = SA_SIGINFO;
     sigemptyset(&sa.sa_mask);

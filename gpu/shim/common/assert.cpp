@@ -6,6 +6,9 @@
 #include <stdexcept>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#include <execinfo.h>
 #endif
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -29,6 +32,23 @@ static void print_backtrace() {
         std::fprintf(stderr, "  @%u %s+0x%llx\n", i, base ? base + 1 : name,
                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i]) -
                                                      reinterpret_cast<uintptr_t>(module)));
+    }
+#else
+    // Same frames on Linux (module+offset, symbolize with addr2line -e <module> offset).
+    void* frames[32];
+    const int n = backtrace(frames, 32);
+    for (int i = 1; i < n; ++i) {
+        Dl_info info{};
+        const char* name = "?";
+        uintptr_t base = 0;
+        if (dladdr(frames[i], &info) && info.dli_fname) {
+            name = info.dli_fname;
+            base = reinterpret_cast<uintptr_t>(info.dli_fbase);
+        }
+        const char* file = std::strrchr(name, '/');
+        std::fprintf(stderr, "  @%d %s+0x%llx%s%s\n", i - 1, file ? file + 1 : name,
+                     static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i]) - base),
+                     info.dli_sname ? " " : "", info.dli_sname ? info.dli_sname : "");
     }
 #endif
 }

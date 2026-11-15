@@ -60,6 +60,16 @@ fi
 # Frame rate: BB_FPS=uncap (default; delta-time patch, vblank follows the display),
 # 60/90 (fixed-timestep patches) or 30 (unpatched). BB_PATCHES adds patch names ("a;b").
 fps=${BB_FPS:-uncap}
+# The Order port (as run.py): the community patches exist for Bloodborne 01.09 only. Any other
+# game version (The Order 01.02) keeps its own 30 FPS timing and changes resolutions live.
+# BB_FORCE_PATCHES=1 overrides.
+version=$("$PYTHON" -c 'import sys; sys.path.insert(0, "scripts"); from patches import game_app_version; print(game_app_version(sys.argv[1]) or "")' "$game" 2>/dev/null) || version=
+patched=1
+if [[ -n $version && $version != 01.09 && -z ${BB_FORCE_PATCHES:-} ]]; then
+    patched=0
+    fps=30
+    echo "Game version $version: community patches need 01.09; 30 FPS, no effect patches"
+fi
 # bbport.ini output_res other than 1080p (720p for the Steam Deck, 1440p, 2160p): the whole game
 # renders at the preset's size of the output (a patch), the upscaler fills the output, the UI is
 # drawn at the output size. Preset and output changes need a restart.
@@ -88,6 +98,7 @@ if [[ -n ${scaled_output:-} ]]; then
             [[ $line == *MANGOHUD* ]] || printf '%s\n' "$line"; done >&2)) || live=0
     fi
     [[ $live == 1 ]] || live=0
+    [[ $patched == 1 ]] || live=1
 fi
 if [[ $live == 1 ]]; then
     echo "Output ${scaled_output}: live resolution changes (live_resolution=0: startup patch)"
@@ -111,6 +122,10 @@ else
     bash build.sh
     probe=out/bb-probe
 fi
+# As run.py: the GPU caches (shaders, pipelines, per-area prefetch) live beside the saves, not
+# in ~/.local/share/shadPS4, so Windows and Linux keep them in the same place (work/user).
+mkdir -p "${BB_USER_DIR:-$data/user}"
+export BB_GPU_USER_DIR=${BB_GPU_USER_DIR:-$(cd "${BB_USER_DIR:-$data/user}" && pwd)}
 probe_args=("$out/boot-linked.bin" --content-profile "$out/content.bin" --patches "$out/patches.bin" --app0 "$game" --user "${BB_USER_DIR:-$data/user}" --timeout "${BB_TIMEOUT:-0}" "$@")
 if [[ -n ${mod_game:-} ]]; then
     "$probe" "${probe_args[@]}" &
