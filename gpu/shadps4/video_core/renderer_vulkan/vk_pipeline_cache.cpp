@@ -940,6 +940,9 @@ void PipelineCache::StartAsyncCompilers() {
                             ProfilePhase phase{"EmitSPIRV"};
                             result.spv = Shader::Backend::SPIRV::EmitSPIRV(
                                 profile, sj.runtime_info, ir_program, sj.binding);
+                            // bbport: compile threads dump too (BB_DUMP_SHADERS / BB_DUMP_ONLY),
+                            // as CompileModule does on the GPU thread.
+                            DumpShader(result.spv, sj.hash, sj.hw_stage, 0, "spv");
                         }
                         {
                             ProfilePhase phase{"CompileSPV (driver module)"};

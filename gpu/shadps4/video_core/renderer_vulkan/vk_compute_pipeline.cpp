@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdio>
+#include <cstdlib>
 #include <boost/container/small_vector.hpp>
 
 #include "shader_recompiler/info.h"
@@ -24,8 +26,25 @@ ComputePipeline::ComputePipeline(const Instance& instance, Scheduler& scheduler,
     const vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup_size_ci = {
         .requiredSubgroupSize = 64,
     };
+    // bbport: AMD is the only vendor that takes a required subgroup size of 64 (NVIDIA runs 32
+    // and never used this path). BB_SUBGROUP64=0 leaves the size to the driver (A/B on AMD).
+    static const bool subgroup64 = [] {
+        const char* env = std::getenv("BB_SUBGROUP64");
+        return !env || env[0] != '0';
+    }();
+    // BB_TRACE_PIPELINES=1: name each compute pipeline before the driver compiles it, so a
+    // crash inside the driver's compiler shows the shader that caused it as the last line.
+    static const bool trace = [] {
+        const char* env = std::getenv("BB_TRACE_PIPELINES");
+        return env && env[0] == '1';
+    }();
+    if (trace) {
+        std::printf("Pipeline: creating compute %s (subgroup %s)\n", debug_str.c_str(),
+                    subgroup64 && instance.IsSubgroupSize64Supported() ? "64" : "driver");
+        std::fflush(stdout);
+    }
     const vk::PipelineShaderStageCreateInfo shader_ci = {
-        .pNext = instance.IsSubgroupSize64Supported() ? &subgroup_size_ci : nullptr,
+        .pNext = subgroup64 && instance.IsSubgroupSize64Supported() ? &subgroup_size_ci : nullptr,
         .stage = vk::ShaderStageFlagBits::eCompute,
         .module = module,
         .pName = "main",
