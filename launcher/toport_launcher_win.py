@@ -39,17 +39,24 @@ TITLE_ID = 'CUSA00785'
 # GoldHEN patches use one set of addresses for all of them; accepted as experimental.
 EXPERIMENTAL_IDS = ('CUSA00035', 'CUSA00070', 'CUSA00076', 'CUSA00100', 'CUSA00670')
 GAME_VERSION = '01.02'
-VERSION = '0.1.7'
+VERSION = '0.2.0'
 # Releases (pre-releases included): the launcher offers a newer one on its sidebar.
 RELEASES_API = 'https://api.github.com/repos/IgorAugustoHH/The-Order-1886-PC-Port/releases?per_page=5'
 RELEASES_PAGE = 'https://github.com/IgorAugustoHH/The-Order-1886-PC-Port/releases'
 PROJECT_PAGE = 'https://github.com/IgorAugustoHH/The-Order-1886-PC-Port'
 MAX_LOG_LINES = 6000
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+# Linux (the same launcher, started with a Python that has Tkinter): no .exe suffix, the game
+# runs in its own process group so Stop ends it with everything it started.
+WINDOWS = os.name == 'nt'
+EXE = '.exe' if WINDOWS else ''
 
 
 def default_ui_language():
-    """pt for Portuguese Windows, en otherwise."""
+    """pt for Portuguese Windows (or a Portuguese LANG on Linux), en otherwise."""
+    if not WINDOWS:
+        lang = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
+        return 'pt' if lang.lower().startswith('pt') else 'en'
     try:
         primary = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3ff
     except (AttributeError, OSError):
@@ -78,6 +85,8 @@ def T(pt, en):
 
 def attach_stdio():
     """A windowed executable starts without sys.stdout; inherited pipes or a console still exist."""
+    if not WINDOWS:
+        return
     import msvcrt
     for name, std in (('stdout', -11), ('stderr', -12)):
         if getattr(sys, name) is not None:
@@ -303,6 +312,12 @@ class GameJob:
     by the in-game restart (no longer descendants of the first process)."""
 
     def __init__(self, process):
+        self.handle = None
+        if not WINDOWS:
+            # Linux: run.py was started in a new session; its process group holds bb-probe and
+            # the in-game restarts (run.py execs itself again in the same process).
+            self.group = process.pid
+            return
         kernel32 = ctypes.windll.kernel32
         kernel32.CreateJobObjectW.restype = ctypes.c_void_p
         self.handle = kernel32.CreateJobObjectW(None, None)
@@ -311,6 +326,13 @@ class GameJob:
                                               ctypes.c_void_p(int(process._handle)))
 
     def terminate(self):
+        if not WINDOWS:
+            import signal
+            try:
+                os.killpg(self.group, signal.SIGTERM)
+            except OSError:
+                pass
+            return
         if self.handle:
             ctypes.windll.kernel32.TerminateJobObject(ctypes.c_void_p(self.handle), 1)
 
@@ -325,12 +347,15 @@ def play_without_window():
     launcher = read_launcher()
     ok, message = check_game(launcher['game_dir'])
     if not ok:
-        ctypes.windll.user32.MessageBoxW(None, message, 'TOport', 0x10)
+        if WINDOWS:
+            ctypes.windll.user32.MessageBoxW(None, message, 'TOport', 0x10)
+        else:
+            print(f'TOport: {message}', file=sys.stderr)
         return 1
     with open(LOG_FILE, 'w', encoding='utf-8', errors='replace') as log:
         return subprocess.run(run_command(), cwd=PORT_DIR, env=game_environment(launcher),
                               stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                              creationflags=NO_WINDOW).returncode
+                              creationflags=NO_WINDOW, start_new_session=not WINDOWS).returncode
 
 
 # ---------------------------------------------------------------------------------------------
@@ -418,7 +443,13 @@ class Launcher:
         x = self.root.winfo_rootx() + (self.root.winfo_width() - top.winfo_width()) // 2
         y = self.root.winfo_rooty() + (self.root.winfo_height() - top.winfo_height()) // 2
         top.geometry(f'+{max(x, 0)}+{max(y, 0)}')
-        top.grab_set()
+        # Windows: modal over the launcher. On X11 the grab captured the whole pointer, and with
+        # the window placed before it was mapped (streaming, Moonlight) the mouse froze.
+        if WINDOWS:
+            top.grab_set()
+        else:
+            top.transient(self.root)
+            top.lift()
         top.focus_set()
 
     def px(self, size):
@@ -931,11 +962,11 @@ class Launcher:
 
     # ---- state -------------------------------------------------------------------------------
     def detect_gpu(self):
-        exe = PORT_DIR / 'bin' / 'bb-gpu-capabilities.exe'
+        exe = PORT_DIR / 'bin' / f'bb-gpu-capabilities{EXE}'
         if not exe.is_file():
-            exe = PORT_DIR / 'out' / 'bb-gpu-capabilities.exe'
+            exe = PORT_DIR / 'out' / f'bb-gpu-capabilities{EXE}'
         env = dict(os.environ)
-        if not (exe.parent / 'SDL3.dll').is_file():
+        if WINDOWS and not (exe.parent / 'SDL3.dll').is_file():
             clang64 = Path(os.environ.get('MSYS2_ROOT', r'C:\msys64')) / 'clang64' / 'bin'
             env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
         text = T('• Placa de vídeo: não verificada', '• Graphics card: not checked')
@@ -1026,7 +1057,11 @@ class Launcher:
 
     def open_path(self, path):
         try:
-            os.startfile(str(path))
+            if WINDOWS:
+                os.startfile(str(path))
+            else:
+                subprocess.Popen(['xdg-open', str(path)], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
 
@@ -1044,7 +1079,8 @@ class Launcher:
         try:
             self.process = subprocess.Popen(run_command(), cwd=PORT_DIR, env=game_environment(self.app),
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                            stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+                                            stderr=subprocess.STDOUT, creationflags=NO_WINDOW,
+                                            start_new_session=not WINDOWS)
         except OSError as error:
             self.append(T(f'Não foi possível iniciar: {error}\n', f'Could not start: {error}\n'))
             self.process = None

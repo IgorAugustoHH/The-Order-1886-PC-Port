@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Windows counterpart of run.sh: prepares the game image and starts bb-probe.exe.
+"""The TOport launcher (Windows and Linux): prepares the game image and starts bb-probe.
 
 Same environment variables as run.sh (BB_GAME_DIR, BB_DATA_DIR, BB_FPS, BB_RENDER_RES,
 BB_LIVE_RES, BB_PATCHES, BB_MODS_*, BB_USER_DIR, ...). Extra arguments go to bb-probe.
 The in-game "Apply and restart" runs this script again through BB_RESTART_COMMAND;
 `--after PID` waits for the previous game process to end first (its GPU device and memory).
+On Linux it replaces run.sh for The Order, so both systems start the game with the same
+approved configuration (TOPORT_DEFAULTS and bbport.ini).
 """
 import ctypes
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 PORT = Path(__file__).resolve().parent
+WINDOWS = os.name == 'nt'
+EXE = '.exe' if WINDOWS else ''
 
 
 def fail(message):
@@ -24,6 +30,18 @@ def fail(message):
 
 
 def wait_for(pid):
+    if not WINDOWS:
+        # Linux: the game restarts by exec (same pid): nothing to wait for then. Otherwise poll
+        # until the previous game process is gone (at most 30 s, as on Windows).
+        if pid == os.getpid():
+            return
+        for _ in range(300):
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                return
+            time.sleep(0.1)
+        return
     kernel32 = ctypes.windll.kernel32
     SYNCHRONIZE = 0x00100000
     handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
@@ -34,6 +52,8 @@ def wait_for(pid):
 
 def no_console():
     """Started without a console (the launcher): console programs must not open their own."""
+    if not WINDOWS:
+        return 0
     return 0 if ctypes.windll.kernel32.GetConsoleWindow() else subprocess.CREATE_NO_WINDOW
 
 
@@ -193,6 +213,16 @@ def toport_environment(env, config):
 
 def monitor_aspect():
     """Width / height of the primary monitor in pixels (the fullscreen window's size)."""
+    if not WINDOWS:
+        # Linux (X11): the primary output's current mode from xrandr.
+        try:
+            text = subprocess.run(['xrandr', '--current'], stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True).stdout
+            match = (re.search(r' connected primary (\d+)x(\d+)', text) or
+                     re.search(r' connected (\d+)x(\d+)', text))
+            return int(match.group(1)) / int(match.group(2)) if match else 0.0
+        except (OSError, ValueError, ZeroDivisionError):
+            return 0.0
     try:
         import ctypes
         user32 = ctypes.windll.user32
@@ -231,11 +261,11 @@ def main():
     if not env.get('BB_FSR411_DIR') and not (PORT / 'fsr4_411').is_dir() and (data / 'fsr4_411').is_dir():
         env['BB_FSR411_DIR'] = str(data / 'fsr4_411')
 
-    probe = Path(env['BB_PROBE']) if env.get('BB_PROBE') else find_executable('bb-probe.exe')
+    probe = Path(env['BB_PROBE']) if env.get('BB_PROBE') else find_executable(f'bb-probe{EXE}')
     if not probe or not probe.is_file():
-        fail('bb-probe.exe not found: build it with build.sh (MSYS2 CLANG64) or use a packaged build.')
+        fail(f'bb-probe{EXE} not found: build it with build.sh or use a packaged build.')
     # Development builds run from the MSYS2 tree: its CLANG64 DLLs (SDL3, FFmpeg, ...).
-    if not (probe.parent / 'SDL3.dll').is_file():
+    if WINDOWS and not (probe.parent / 'SDL3.dll').is_file():
         clang64 = Path(env.get('MSYS2_ROOT', r'C:\msys64')) / 'clang64' / 'bin'
         if clang64.is_dir():
             env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
@@ -277,7 +307,7 @@ def main():
         if scaled_output:
             live = env.get('BB_LIVE_RES') or ini_value(config, 'live_resolution') or '0'
             if live == 'auto':
-                caps = probe.parent / 'bb-gpu-capabilities.exe'
+                caps = probe.parent / f'bb-gpu-capabilities{EXE}'
                 result = subprocess.run([str(caps), '--live-resolution'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                         text=True, creationflags=no_console())
                 live = result.stdout.strip() if result.returncode == 0 else '0'
@@ -304,7 +334,8 @@ def main():
         env.setdefault('BB_GPU_USER_DIR', str(user_dir))
         this = ['--run'] if getattr(sys, 'frozen', False) else [str(Path(__file__).resolve())]
         restart = [sys.executable, *this, '--after', str(os.getpid()), *args]
-        env['BB_RESTART_COMMAND'] = subprocess.list2cmdline(restart)
+        env['BB_RESTART_COMMAND'] = (subprocess.list2cmdline(restart) if WINDOWS
+                                     else shlex.join(restart))
         command = [str(probe), str(out / 'boot-linked.bin'), '--content-profile', str(out / 'content.bin'),
                    '--patches', str(out / 'patches.bin'), '--app0', str(game),
                    '--user', str(user_dir),
