@@ -14,6 +14,8 @@ TESTE_16BITS_LIGADO|BB_U16_OFFSETS=1 BB_JANELA=1|AMD: buffers de 2 bytes lidos p
 TESTE_16BITS_DESLIGADO|BB_U16_OFFSETS=0 BB_JANELA=1|AMD: como antes, sem a correção de 16 bits (controle)
 TESTE_RASTRO_PIPELINES|BB_TRACE_PIPELINES=1 BB_JANELA=1|Mostra no log cada shader de compute antes de criar (achar o que derruba o driver)
 TESTE_SUBGRUPO_DRIVER|BB_SUBGROUP64=0 BB_JANELA=1|AMD: sem forçar subgrupo de 64 nos shaders de compute (sem rastro)
+TESTE_WHITECHAPEL_TRAVA|BB_TRACE_PIPELINES=1 RADV_DEBUG=hang BB_JANELA=1|Queda da GPU (Whitechapel): o driver AMD salva o shader que travou em ~/radv_dumps_* (mais lento)
+TESTE_WHITECHAPEL_VALIDACAO|BB_VALIDACAO=1 BB_TRACE_PIPELINES=1 BB_JANELA=1|Camada de validação Vulkan: aponta o shader/binding que não bate com o pipeline (bem mais lento; erros em work/validacao.txt)
 TESTE_COMPUTE_SEM_THREADS|BB_TOGGLES=576460752303439872 BB_JANELA=1|Shaders de compute criados na hora, sem threads de fundo (toggle AsyncCompute + o padrão 16384)
 '
 

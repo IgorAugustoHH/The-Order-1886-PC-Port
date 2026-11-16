@@ -50,6 +50,11 @@ export MESA_SPIRV_LOG_LEVEL="${MESA_SPIRV_LOG_LEVEL:-error}"
 export MESA_SPIRV_FAIL_DUMP_PATH="${MESA_SPIRV_FAIL_DUMP_PATH:-$RAIZ/work/spirv_rejeitados}"
 # Validation: Khronos layers from the system (apt install vulkan-validationlayers) or from Nix.
 if [ -n "${BB_VALIDACAO:-}" ]; then
+    # Khronos validation layers from Nix (the system's would need the system loader).
+    VVL=$(nix-build '<nixpkgs>' -A vulkan-validation-layers --no-out-link 2>/dev/null | tail -1)
+    [ -n "$VVL" ] && export VK_ADD_LAYER_PATH="$VVL/share/vulkan/explicit_layer.d"
+    # The loader's implicit-layer filter would also drop an explicitly enabled layer list.
+    unset VK_LOADER_LAYERS_DISABLE
     export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
     export VK_KHRONOS_VALIDATION_DEBUG_ACTION=VK_DBG_LAYER_ACTION_LOG_MSG
     export VK_KHRONOS_VALIDATION_REPORT_FLAGS=error
