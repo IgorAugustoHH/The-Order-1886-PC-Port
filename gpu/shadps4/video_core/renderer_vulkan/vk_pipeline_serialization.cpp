@@ -34,7 +34,7 @@ namespace Serialization {
 // read by word and FMask reads with 4 components. BB_U16_OFFSETS=0 (A/B tests) gets its own
 // version, so its shaders never mix with the default ones in the cache.
 static const u32 ShaderBinaryVersion = Shader::U16OffsetsEnabled() ? 11u : 1011u;
-static constexpr u32 ShaderMetaVersion = 13u; // SRT recovery ABI; older executables reject new readers
+static constexpr u32 ShaderMetaVersion = 14u; // SRT recovery ABI; 14: user data of the right draw in compile-thread copies (older entries carry a later draw's)
 static constexpr u32 PipelineKeyVersion = 6u; // bbport: stage hashes are content keys
 } // namespace Serialization
 

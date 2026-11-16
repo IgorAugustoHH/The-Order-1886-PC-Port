@@ -58,6 +58,22 @@ u64 AvailableRamMiB() {
     return 0;
 }
 
+/// bbport: copy of a stage's Info for a compile thread, with the user data of the draw that
+/// asked for it. The GPU command thread refreshes the live Info's flattened_ud_buf for every
+/// draw it decodes, while the recording thread works on an earlier draw through a thread-local
+/// snapshot (Info::Snapshot); a plain copy took the later draw's data. Image binding counts
+/// (ImageResource::NumBindings: the T#'s mip levels) then differed between the translated
+/// shader and the pipeline layout built from the copy: "vs_img32" at the sampler's binding and
+/// "vs_samp0" past the layout (Whitechapel). NVIDIA drew anyway; RADV read a binding outside
+/// the layout and crashed (radv_nir_lower_immediate_samplers) or faulted the GPU.
+std::unique_ptr<Shader::Info> SnapshotInfo(const Shader::Info& live) {
+    auto copy = std::make_unique<Shader::Info>(live);
+    const auto flat = live.FlatUserData();
+    copy->flattened_ud_buf.assign(flat.begin(), flat.end());
+    copy->pgm_base = live.ProgramBase();
+    return copy;
+}
+
 } // namespace
 
 namespace Vulkan {
@@ -728,7 +744,7 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
             job.key = sel.graphics_key;
             for (u32 stage = 0; stage < MaxShaderStages; ++stage) {
                 if (sel.infos[stage]) {
-                    job.snapshots[stage] = std::make_unique<Shader::Info>(*sel.infos[stage]);
+                    job.snapshots[stage] = SnapshotInfo(*sel.infos[stage]);
                     job.live_infos[stage] = sel.infos[stage];
                 }
             }
@@ -1148,7 +1164,7 @@ const ComputePipeline* PipelineCache::GetComputePipeline() {
             BbSceneDiag::Event("compute_requested", compute_key.value, sel.infos[0]->pgm_hash);
             AsyncComputeJob job{};
             job.key = compute_key;
-            job.snapshot = std::make_unique<Shader::Info>(*sel.infos[0]);
+            job.snapshot = SnapshotInfo(*sel.infos[0]);
             job.live_info = sel.infos[0];
             job.module = sel.modules[0];
             {
