@@ -14,7 +14,7 @@ O jogo roda direto no processador do PC, sem emulação de CPU. Só o que muda e
 as funções do sistema da Sony e a GPU, cujos comandos e shaders viram Vulkan. Sem janela de emulador,
 sem scripts de configuração: você aponta a pasta do seu jogo e clica em JOGAR.
 
-**Versão atual: [v0.1.7](https://github.com/IgorAugustoHH/The-Order-1886-PC-Port/releases/tag/v0.1.7) (pré-lançamento)** ·
+**Versão atual: [v0.2.0](https://github.com/IgorAugustoHH/The-Order-1886-PC-Port/releases/tag/v0.2.0) (pré-lançamento): AMD, Intel, FSR 4 e o menu novo. Placa NVIDIA? A [v0.1.7](https://github.com/IgorAugustoHH/The-Order-1886-PC-Port/releases/tag/v0.1.7) segue a mais estável.** ·
 **[⬇ Baixar a versão mais recente](https://github.com/IgorAugustoHH/The-Order-1886-PC-Port/releases/latest)** ·
 **⭐ Gostou? Deixe uma estrela no topo da página, isso ajuda o projeto a ser encontrado.**
 
@@ -24,16 +24,22 @@ sem scripts de configuração: você aponta a pasta do seu jogo e clica em JOGAR
 *Iluminação global corrigida, áudio melhorado e mouse estilo shooter. Clique para assistir no YouTube. /
 Global illumination fixed, improved audio and shooter-style mouse. Click to watch on YouTube.*
 
-## Performance numa RTX 5090 / Performance on an RTX 5090
-![TOport a 120 FPS numa RTX 5090 / TOport at 120 FPS on an RTX 5090](docs/screenshots/rtx5090/benchmark-telhado.jpg)
+## 🎄 300 estrelas: obrigado! / 300 stars: thank you!
+*Cada issue, log e vídeo de vocês virou correção. A v0.2.0 é o presente de fim de ano: AMD, Intel, Linux,
+FSR 4 e um menu novo. / Every issue, log and video you sent became a fix. v0.2.0 is the end-of-year gift:
+AMD, Intel, Linux, FSR 4 and a new menu.*
 
-*4K com DLSS e limite de 120 FPS: a RTX 5090 trabalhando a ~50%. / 4K with DLSS and a 120 FPS limit: the
-RTX 5090 at ~50% load.*
+## Performance em AMD / Performance on AMD
+![TOport a 120 FPS numa AMD Radeon / TOport at 120 FPS on an AMD Radeon](docs/screenshots/amd-linux/docas-guindastes.jpg)
+
+*Linux Mint 22.3, AMD Ryzen 7 7800X3D e AMD Radeon (Vulkan, Mesa RADV), limite de 120 FPS: contador no canto
+superior direito. / Linux Mint 22.3, AMD Ryzen 7 7800X3D and AMD Radeon (Vulkan, Mesa RADV), 120 FPS limit:
+counter in the top-right corner.*
 
 | | |
 |---|---|
-| ![Galahad e Isabeau / Galahad and Isabeau](docs/screenshots/rtx5090/cutscene-galahad-isabeau.jpg) | ![Tiroteio nas ruas de Londres / Firefight on the streets of London](docs/screenshots/rtx5090/tiroteio-rua.jpg) |
-| ![Cutscene em 4K / Cutscene at 4K](docs/screenshots/rtx5090/cutscene-perceval.jpg) | ![O salão da Bolsa / The Exchange hall](docs/screenshots/rtx5090/salao-bolsa.jpg) |
+| ![No topo do Agamemnon / On top of the Agamemnon](docs/screenshots/amd-linux/dirigivel-topo.jpg) | ![Pôr do sol nas docas / Sunset at the docks](docs/screenshots/amd-linux/por-do-sol-docas.jpg) |
+| ![Ascensão do Agamemnon / Rise of the Agamemnon](docs/screenshots/amd-linux/agamemnon-cutscene.jpg) | ![Cutscene a 120 FPS / Cutscene at 120 FPS](docs/screenshots/amd-linux/cutscene-cavaleiros.jpg) |
 
 
 > **Nenhum arquivo do jogo vem incluído.** É preciso o seu próprio dump de **The Order: 1886**
