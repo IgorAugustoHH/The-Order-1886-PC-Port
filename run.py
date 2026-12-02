@@ -170,6 +170,14 @@ def toport_environment(env, config):
     env.setdefault('BB_UPSCALER', 'none')
     if aa == 'game':
         env.setdefault('BB_ORDER_DLSS', '0')
+    elif aa.startswith('fsr4'):
+        # TOport 0.2.0: AMD FSR 4 in place of the game's temporal resolve, as DLSS (fsr4 =
+        # native AA; fsr4_quality .. fsr4_ultra render the scene smaller).
+        env.setdefault('BB_ORDER_DLSS', '1')
+        env.setdefault('BB_ORDER_TEMPORAL', 'fsr4')
+        mode = aa.partition('_')[2]
+        if mode in ('quality', 'balanced', 'performance', 'ultra'):
+            env.setdefault('BB_ORDER_DLSS_MODE', mode)
     else:
         env.setdefault('BB_ORDER_DLSS', '1')
         env.setdefault('BB_DLSS', '1')
@@ -191,6 +199,8 @@ def toport_environment(env, config):
             env.setdefault('BB_ORDER_ASPECT', f'{min(aspect, 2.4):.4f}')
     # Output above the game's 1080p: the finished frame is upscaled to it (the game keeps its
     # own resolution); the anti-aliasing mode then picks whether the game's TAA stays.
+    # TOport 0.2.0: the upscale (order_output) is on top of the game image (order_resolution);
+    # screen_res is only the window's size (read by the game itself).
     output = {'1440': '2560x1440', '2160': '3840x2160'}.get(setting('order_output', '1080'))
     if output:
         env.setdefault('BB_ORDER_OUTPUT', output)
@@ -199,6 +209,10 @@ def toport_environment(env, config):
             env.setdefault('BB_DLSS', '1')  # also under the game's own TAA (order_aa=game)
         if aa == 'game':
             env.setdefault('BB_ORDER_OUTPUT_GAME_TAA', '1')
+    # TOport 0.2.0: the display mode lives in bbport.ini (launcher and in-game menu); it wins
+    # over the launcher's environment, so a menu change survives "Apply and restart".
+    if setting('display_mode', '') in ('0', '1', '2'):
+        env['BB_FULLSCREEN'] = '0' if setting('display_mode', '1') == '0' else '1'
     env.setdefault('BB_LANGUAGE', setting('game_language', '17'))
     env.setdefault('BB_ORDER_PHOTO_CAMERA_UNLOCK', setting('photo_camera', '1'))
     if setting('fast_loading', '1') == '1':
@@ -291,8 +305,13 @@ def main():
         from patches import game_app_version
         version = game_app_version(game)
         patched = version in (None, '01.09') or bool(env.get('BB_FORCE_PATCHES'))
-        if not patched:
-            print(f'Game version {version}: community patches need 01.09; 30 FPS, no effect patches')
+        # The Bloodborne patch set above stays off for The Order; what matters is the Order dump
+        # version: the Order patches (resolution, camera) target CUSA00785 01.02 with its update.
+        if version == '01.02':
+            print('Game version 01.02: The Order dump OK (Order patches active)')
+        elif not patched:
+            print(f'WARNING: game version {version}: TOport needs The Order 01.02 (with update); '
+                  'Order patches may fail or crash')
         # Sizes chosen below for the previous launch are recomputed after an in-game restart.
         if env.get('BB_AUTO_RENDER_RES') == '1':
             for key in ('BB_RENDER_RES', 'BB_OUTPUT_RES', 'BB_AUTO_RENDER_RES'):
@@ -357,8 +376,19 @@ def main():
             shutil.rmtree(mod_view, ignore_errors=True)
 
 
+# TOport 0.2.0: the in-game "Apply and restart" ends the game with this code after saving
+# bbport.ini; main() then runs again here, reading the new settings (the GPU process is gone).
+RESTART_EXIT_CODE = 75
+
+
 if __name__ == '__main__':
     try:
-        sys.exit(main())
+        os.environ['BB_RESTART_EXIT_CODE'] = str(RESTART_EXIT_CODE)
+        while True:
+            code = main()
+            if code != RESTART_EXIT_CODE:
+                break
+            print('TOport: restarting the game with the saved settings', flush=True)
+        sys.exit(code)
     except KeyboardInterrupt:
         sys.exit(130)

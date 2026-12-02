@@ -17,11 +17,19 @@ inline bool IsFsr4(int upscaler) {
 }
 enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerformance, PresetCount };
 enum DebugView : int { DebugNone = 0, DebugReactive = 1, DebugMotion = 2, DebugViewCount };
-/// TOport: the game's own temporal AA, or DLSS replacing its resolve (DLAA .. Ultra).
+/// TOport: the game's own temporal AA, or DLSS replacing its resolve (DLAA .. Ultra), or
+/// (0.2.0) AMD FSR 4 in the same place (native AA .. ultra performance).
 enum OrderAa : int {
     OrderAaGame, OrderAaDlaa, OrderAaQuality, OrderAaBalanced, OrderAaPerformance, OrderAaUltra,
+    OrderAaFsr4, OrderAaFsr4Quality, OrderAaFsr4Balanced, OrderAaFsr4Performance, OrderAaFsr4Ultra,
     OrderAaCount
 };
+inline bool IsOrderDlss(int mode) {
+    return mode >= OrderAaDlaa && mode <= OrderAaUltra;
+}
+inline bool IsOrderFsr4(int mode) {
+    return mode >= OrderAaFsr4 && mode <= OrderAaFsr4Ultra;
+}
 
 /// Game effects switched by the community patches at start (patches.py EFFECTS): ini key,
 /// menu label, default (the game's own behaviour).
@@ -58,6 +66,15 @@ inline constexpr int OutputWidths[] = {1280, 1920, 2560, 3840};
 inline constexpr int OutputHeights[] = {720, 1080, 1440, 2160};
 inline constexpr int OutputCount = 4;
 inline constexpr int OutputDefault = 1; ///< 1920x1080, the game's own size
+/// TOport 0.2.0 screen resolutions (menu "Resolution", bbport.ini screen_res=WxH).
+inline constexpr int ScreenWidths[] = {1600, 1920, 2560, 3840};
+inline constexpr int ScreenHeights[] = {900, 1080, 1440, 2160};
+inline constexpr int ScreenCount = 4;
+/// The image's output lines for a screen resolution: the game renders from 1080p, so 900p and
+/// 1080p both use 1080 (no upscaler); 1440p and 4K upscale the finished frame.
+inline int ScreenOutput(int screen) {
+    return screen >= 3 ? 2160 : screen == 2 ? 1440 : 1080;
+}
 
 struct Values {
     std::atomic<int> upscaler{UpscalerFsr3};
@@ -72,6 +89,15 @@ struct Values {
     std::atomic<float> reactive_max{0.9f};
     std::atomic<int> debug_view{DebugNone};
     std::atomic<bool> show_fps{false};
+    /// TOport 0.2.0: with show_fps, the full performance overlay (graph, GPU, mode) instead of
+    /// the one-line counter (bbport.ini overlay_detail).
+    std::atomic<bool> overlay_detail{false};
+    /// TOport 0.2.0: 0 window, 1 borderless fullscreen, 2 exclusive fullscreen (bbport.ini
+    /// display_mode, BB_FULLSCREEN at start); the window thread applies changes live.
+    std::atomic<int> display_mode{1};
+    /// TOport 0.2.0: the screen resolution (ScreenWidths/Heights index): the window size, the
+    /// exclusive video mode, and the image's output tier (order_output, ScreenOutput).
+    std::atomic<int> screen_res{1};
     // Order experimental menu: distinguish provider selection from recorded GPU work.
     std::atomic<bool> spatial_fsr1{false};
     std::atomic<bool> spatial_active{false};
@@ -122,6 +148,7 @@ struct Values {
     bool startup_photo_camera = true;
     bool startup_fast_loading = true;
     bool startup_preload_shaders = true;
+    bool startup_order_ultrawide = false;
 
     /// Startup settings for the explicit BB_RENDER_RES compatibility patch only.
     int startup_preset = NativeAA;

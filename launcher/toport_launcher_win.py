@@ -139,7 +139,13 @@ def AA_MODES():
             ('quality', T('DLSS Qualidade', 'DLSS Quality')),
             ('balanced', T('DLSS Equilibrado', 'DLSS Balanced')),
             ('performance', T('DLSS Desempenho', 'DLSS Performance')),
-            ('ultra', T('DLSS Ultra Desempenho', 'DLSS Ultra Performance'))]
+            ('ultra', T('DLSS Ultra Desempenho', 'DLSS Ultra Performance')),
+            # TOport 0.2.0: AMD FSR 4 in the same place (AMD RX 7000/9000 and GPUs with INT8).
+            ('fsr4', T('FSR 4 Nativo (AA)', 'FSR 4 Native (AA)')),
+            ('fsr4_quality', T('FSR 4 Qualidade', 'FSR 4 Quality')),
+            ('fsr4_balanced', T('FSR 4 Equilibrado', 'FSR 4 Balanced')),
+            ('fsr4_performance', T('FSR 4 Desempenho', 'FSR 4 Performance')),
+            ('fsr4_ultra', T('FSR 4 Ultra Desempenho', 'FSR 4 Ultra Performance'))]
 
 
 def AA_MODES_OUTPUT():
@@ -159,15 +165,22 @@ def ASPECTS():
             ('ultrawide', T('Ultrawide 21:9 (experimental)', 'Ultrawide 21:9 (experimental)'))]
 
 
+def SCREEN_RESOLUTIONS():
+    """TOport 0.2.0: the screen resolution (window size, exclusive video mode, image tier)."""
+    return [('1600x900', '1600 x 900'), ('1920x1080', '1920 x 1080 (Full HD)'),
+            ('2560x1440', '2560 x 1440 (Quad HD)'), ('3840x2160', '3840 x 2160 (4K)')]
+
+
+SCREEN_TIER = {'1600x900': '1080', '1920x1080': '1080', '2560x1440': '1440', '3840x2160': '2160'}
+
+
 def OUTPUTS():
-    return [('1080', T('1080p (a resolução do jogo)', "1080p (the game's resolution)")),
-            ('1440', T('1440p (ampliada pelo upscaler, experimental)', '1440p (upscaled, experimental)')),
-            ('2160', T('4K (ampliada pelo upscaler, experimental)', '4K (upscaled, experimental)'))]
+    return [('1080', T('Desligado (a imagem do jogo)', "Off (the game's image)")),
+            ('1440', '2560 x 1440'), ('2160', '3840 x 2160 (4K)')]
 
 
 def UPSCALERS():
-    # FSR 4 / 4.1.1 stay reachable through bbport.ini (order_upscaler) until tested.
-    return [('dlss', 'NVIDIA DLSS'), ('fsr3', 'AMD FSR 3.1'),
+    return [('dlss', 'NVIDIA DLSS'), ('fsr4', 'AMD FSR 4'), ('fsr3', 'AMD FSR 3.1'),
             ('off', T('Nenhum (ampliação simples)', 'None (simple scaling)'))]
 
 
@@ -187,11 +200,11 @@ LANGUAGES = [('17', 'Português (Brasil)'), ('7', 'Português (Portugal)'), ('1'
              ('21', 'العربية (Arabic)'), ('0', '日本語 (Japanese)'), ('9', '한국어 (Korean)'),
              ('10', '中文 繁體 (Traditional Chinese)'), ('11', '中文 简体 (Simplified Chinese)')]
 def DISPLAY_MODES():
-    return [('1', T('Tela cheia sem bordas', 'Borderless full screen')),
-            ('2', T('Tela cheia exclusiva', 'Exclusive full screen')), ('0', T('Janela', 'Window'))]
+    # TOport 0.2.0: as Longshot, fullscreen is the desktop's (borderless), never a video mode change.
+    return [('1', T('Tela cheia', 'Full screen')), ('0', T('Janela', 'Window'))]
 INI_DEFAULTS = {'order_aa': 'quality', 'order_resolution': 'retail', 'order_aspect': 'ps4', 'fps_limit': '60',
                 'game_language': '17', 'photo_camera': '1', 'motion_blur': '1', 'dof': '1', 'fast_loading': '1', 'show_fps': '1',
-                'preload_shaders': '1', 'order_output': '1080', 'order_upscaler': 'dlss',
+                'preload_shaders': '1', 'order_output': '1080', 'order_upscaler': 'dlss', 'screen_res': '1920x1080',
                 'sharpness': '0.30'}
 INI_FLAGS = ('photo_camera', 'motion_blur', 'dof', 'fast_loading', 'show_fps', 'preload_shaders')
 APP_DEFAULTS = {'improved_audio': True, 'game_dir': str(PORT_DIR.parent / TITLE_ID), 'display': '1',
@@ -213,6 +226,8 @@ def read_ini():
         values['order_aspect'] = 'ps4'
     if values.get('order_output') not in ('1080', '1440', '2160'):
         values['order_output'] = '1080'
+    if values.get('screen_res') not in SCREEN_TIER:  # an older bbport.ini: its output tier
+        values['screen_res'] = {'1440': '2560x1440', '2160': '3840x2160'}.get(values['order_output'], '1920x1080')
     if values.get('order_upscaler') not in ('dlss', 'fsr3', 'fsr4', 'fsr411', 'off'):
         values['order_upscaler'] = 'dlss'
     try:  # the in-game slider saves any percentage: shown as the nearest choice
@@ -833,8 +848,8 @@ class Launcher:
                    "For ultrawide monitors: the game's camera follows the monitor's aspect (up to "
                    '2.40:1) and the black bars go away. Only with the PS4 original resolution and in '
                    'full screen. Experimental: nothing changes on 16:9.'))
-        self.section(f, T('Saída acima de 1080p (experimental, para monitores 1440p/4K)',
-                          'Output above 1080p (experimental, for 1440p/4K monitors)'))
+        self.section(f, T('Resolução e upscaler (1440p/4K experimental)',
+                          'Resolution and upscaler (1440p/4K experimental)'))
         output_var = self.var('order_output', 'ini')
         output_var.previous = output_var.get()
 
@@ -844,14 +859,14 @@ class Launcher:
                 self.var('order_aa', 'ini').set('game')
             output_var.previous = output_var.get()
         output_var.trace_add('write', output_changed)
-        self.row(f, T('Resolução de saída', 'Output resolution'), self.choice(f, 'order_output', 'ini', OUTPUTS()),
-                 T('Acima de 1080p, o jogo continua renderizando na própria resolução e o quadro pronto '
-                   'é ampliado pelo upscaler; a interface é desenhada na resolução de saída. Com DLSS ou '
-                   'DLAA no anti-aliasing, o upscaler faz o trabalho temporal; com o TAA original, o TAA '
-                   'do jogo continua antes dele.',
-                   "Above 1080p the game keeps rendering at its own resolution and the finished frame is "
-                   'upscaled; the UI is drawn at the output resolution. With DLSS or DLAA anti-aliasing '
-                   "the upscaler does the temporal work; with the original TAA the game's TAA runs first."))
+        self.row(f, T('Upscale', 'Upscale'), self.choice(f, 'order_output', 'ini', OUTPUTS()),
+                 T('Amplia a imagem do jogo (Original, 1080p ou 720p) para 1440p ou 4K com o upscaler '
+                   'abaixo; a interface é desenhada no tamanho ampliado.',
+                   'Upscales the game image (Original, 1080p or 720p) to 1440p or 4K with the upscaler '
+                   'below; the interface is drawn at the upscaled size.'))
+        self.row(f, T('Tamanho da janela', 'Window size'), self.choice(f, 'screen_res', 'ini', SCREEN_RESOLUTIONS()),
+                 T('O tamanho da janela quando a tela cheia está desligada.',
+                   "The window's size when fullscreen is off."))
         self.row(f, 'Upscaler', self.choice(f, 'order_upscaler', 'ini', UPSCALERS()),
                  T('Usado quando a resolução de saída é maior que 1080p. DLSS precisa de uma NVIDIA RTX; '
                    'FSR 3.1 roda em qualquer placa.',
@@ -1022,7 +1037,7 @@ class Launcher:
               '• First run: the game is prepared and shaders compile while you play'))
         self.checks['gpu'].configure(text=self.gpu_text)
         dlss_dir = PORT_DIR / 'bin' if (PORT_DIR / 'bin').is_dir() else PORT_DIR / 'out'
-        wants_dlss = self.var('order_aa', 'ini').get() != 'game'
+        wants_dlss = self.var('order_aa', 'ini').get() in ('dlaa', 'quality', 'balanced', 'performance', 'ultra')
         has_dlss = (dlss_dir / 'nvngx_dlss.dll').is_file() and (dlss_dir / 'bbport_dlss.dll').is_file()
         self.checks['dlss'].configure(
             text=T('✓ DLSS instalado', '✓ DLSS installed') if has_dlss else
@@ -1030,6 +1045,21 @@ class Launcher:
         if not self.process:
             self.status.configure(text=T('Pronto.', 'Ready.') if ok else T('Escolha a pasta do jogo.', 'Choose the game folder.'), fg=MUTED)
         self.play_button.configure(state='normal' if ok and not self.process else 'disabled')
+
+    def reload_ini(self):
+        """TOport 0.2.0: after the game closes, take the settings the in-game menu saved into
+        bbport.ini; the next Play wrote this window's older values over them before."""
+        self.ini = read_ini()
+        for key, var in self.vars.items():
+            if var.store != 'ini' or key not in self.ini:
+                continue
+            value = self.ini[key]
+            var.set(value == '1' if key in INI_FLAGS else value)
+        if self.ini.get('display_mode') in ('0', '1', '2'):
+            self.app['display'] = self.ini['display_mode']
+            if 'display' in self.vars:
+                self.vars['display'].set(self.ini['display_mode'])
+            write_launcher(self.app)
 
     def collect(self):
         ini_changes = {}
@@ -1040,6 +1070,8 @@ class Launcher:
             else:
                 self.app[key] = value
         ini_changes['ui_language'] = self.app.get('ui_language', UI_LANG)
+        # TOport 0.2.0: the display mode is shared with the in-game menu through bbport.ini.
+        ini_changes['display_mode'] = str(self.app.get('display', '1'))
         write_ini(ini_changes)
         write_launcher(self.app)
 
@@ -1118,6 +1150,7 @@ class Launcher:
                         self.log_file.close()
                         self.log_file = None
                     self.stop_button.configure(state='disabled')
+                    self.reload_ini()
                     self.refresh_status()
                 else:
                     if getattr(self, 'log_file', None):
@@ -1126,7 +1159,7 @@ class Launcher:
                         self.status.configure(text=T('Shaders pré-carregados; abrindo o jogo…', 'Shaders preloaded; opening the game…'), fg=GOLD)
                     elif 'Entering original x86-64 code' in item:
                         self.status.configure(text=T('O jogo está rodando.', 'The game is running.'), fg=GOLD)
-                    elif 'restarting through run.py' in item:
+                    elif 'restarting through run.py' in item or 'restarting the game with the saved' in item:
                         self.status.configure(text=T('Reiniciando com as novas configurações…', 'Restarting with the new settings…'), fg=GOLD)
                     self.append(item)
         except queue.Empty:

@@ -13,12 +13,14 @@
 
 #include <array>
 #include <chrono>
+#include <memory>
 #include <span>
 
 #include "common/types.h"
 #include "video_core/renderer_vulkan/scene_resolution.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 #include "video_core/renderer_vulkan/vk_dlss.h"
+#include "video_core/renderer_vulkan/vk_fsr4.h"
 #include "video_core/texture_cache/image.h"
 #include "video_core/texture_cache/types.h"
 
@@ -83,6 +85,11 @@ public:
 
 private:
     bool EnsureResources(u32 width, u32 height, u32 out_width, u32 out_height);
+    /// The temporal provider can run (DLSS: the bridge and an RTX GPU; FSR 4: INT8 support
+    /// and no fatal provider failure).
+    [[nodiscard]] bool ProviderAvailable() const;
+    /// FSR 4 records the reconstruction into output_image (General).
+    bool RecordFsr4(vk::CommandBuffer cmdbuf, u32 w, u32 h, u32 ow, u32 oh, float frame_ms);
     vk::ImageView TempView(const VideoCore::Image& image, vk::Format format,
                            vk::ImageAspectFlags aspect);
 
@@ -97,6 +104,10 @@ private:
     bool depth_invert = false;
     bool scaled = false;
     bool prep_only = false, game_taa = false;
+    /// TOport 0.2.0 (BB_ORDER_TEMPORAL=fsr4): AMD FSR 4 in DLSS's place, same inputs.
+    bool use_fsr4 = false;
+    int mode_preset = 0; ///< 0 native AA .. 4 ultra performance (BbSettings::Preset order)
+    std::unique_ptr<Fsr4Upscaler> fsr4;
     u64 prep_frames = 0;
     bool size_set = false;
     bool scene_open = false;

@@ -8,6 +8,11 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <string>
+
+#include "bbport_settings.h"
+#include "shader_recompiler/profile.h"
 #include "video_core/host_shaders/order_dlss_prep_comp.h"
 #include "video_core/renderer_vulkan/vk_dlss.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -70,12 +75,26 @@ OrderDlss::OrderDlss(const Instance& instance_, Scheduler& scheduler_,
     if (!enabled) {
         return;
     }
+    // TOport 0.2.0: BB_ORDER_TEMPORAL=fsr4 puts AMD FSR 4 (v07 INT8 model) where DLSS goes:
+    // the same prepared color, depth and motion, the same modes (native AA .. performance).
+    if (const char* temporal = std::getenv("BB_ORDER_TEMPORAL");
+        !prep_only && temporal && !std::strcmp(temporal, "fsr4")) {
+        use_fsr4 = true;
+        if (!instance.IsFsr4Int8Supported()) {
+            std::printf("Order FSR 4: not available (the GPU lacks INT8 dot products or compute "
+                        "derivatives); the game's own resolution and TAA\n");
+            enabled = false;
+            return;
+        }
+        fsr4 = std::make_unique<Fsr4Upscaler>(instance, scheduler);
+    }
     // bbport: the scene is reduced for DLSS and only DLSS brings it back to full size (the
     // resolve ends the reduced scene whether it runs or not). Without DLSS (AMD, Intel, a
     // Linux build) the whole game stayed at the preset's size, e.g. 1280x534 for Quality:
     // a soft picture everywhere, worst through the aim's depth of field. The game's own
     // resolve and TAA at its full resolution then, as with order_aa=game.
-    if (!prep_only) {
+    // TOport 0.2.0: AMD path only (Shader::AmdFixesEnabled); NVIDIA keeps v0.1.7's behaviour.
+    if (!prep_only && !use_fsr4 && Shader::AmdFixesEnabled()) {
         const Dlss* dlss = Dlss::Get();
         if (!dlss || !dlss->Available()) {
             const std::string problem = dlss ? dlss->Problem() : std::string{};
@@ -85,7 +104,8 @@ OrderDlss::OrderDlss(const Instance& instance_, Scheduler& scheduler_,
             return;
         }
     }
-    if (const int preset = prep_only ? 0 : ModePreset()) {
+    mode_preset = prep_only ? 0 : ModePreset();
+    if (const int preset = mode_preset) {
         scaled = true;
         scene_size = SceneResolution::ForPreset(preset, SceneResolution::GameSize());
         scene_targets.allow_msaa = true;
@@ -128,8 +148,8 @@ OrderDlss::OrderDlss(const Instance& instance_, Scheduler& scheduler_,
                     game_taa ? "game TAA kept" : "MSAA resolve without the game's TAA");
         return;
     }
-    std::printf("Order DLSS: on (replaces the temporal MSAA resolve; depth invert %d; scene %s)\n",
-                depth_invert ? 1 : 0,
+    std::printf("Order DLSS: on, %s (replaces the temporal MSAA resolve; depth invert %d; scene %s)\n",
+                use_fsr4 ? "AMD FSR 4" : "NVIDIA DLSS", depth_invert ? 1 : 0,
                 scaled ? fmt::format("{}x{} -> {}x{}", scene_size.width, scene_size.height, SceneResolution::GameSize().width, SceneResolution::GameSize().height)
                              .c_str()
                        : "native (DLAA)");
@@ -222,8 +242,7 @@ bool OrderDlss::Replace(std::span<const VideoCore::ImageId> images, std::span<co
     const bool was_open = scene_open;
     scene_open = false;
     Dlss* dlss = Dlss::Get();
-    if (!enabled || failed || flatbuf.size() < 66 ||
-        (!prep_only && (!dlss || !dlss->Available()))) {
+    if (!enabled || failed || flatbuf.size() < 66 || (!prep_only && !ProviderAvailable())) {
         return false;
     }
     VideoCore::ImageId exposure_id{}, velocity_id{}, color_id{}, output_id{};
@@ -431,17 +450,26 @@ bool OrderDlss::Replace(std::span<const VideoCore::ImageId> images, std::span<co
                     vk::ImageLayout::eGeneral, all, rw);
         return true;
     }
-    const Dlss::FeatureDesc desc{w, h, ow, oh, Dlss::QualityForScale(float(ow) / float(w)), true};
     bool ok = true;
-    if (!dlss->HasFeature(desc)) {
-        scheduler.WaitSubmitted();
-        dlss->ReleaseFeature();
-        ok = dlss->CreateFeature(cmdbuf, desc);
-        reset = true;
-        std::printf("Order DLSS: feature %ux%u -> %ux%u quality %d %s\n", w, h, ow, oh,
-                    desc.quality, ok ? "created" : "FAILED");
+    if (use_fsr4) {
+        ok = RecordFsr4(cmdbuf, w, h, ow, oh, frame_ms);
+        if (!ok && !fsr4->Fatal()) {
+            // A passing provider problem (no free frame): the game's resolve this frame only.
+            return false;
+        }
+    } else {
+        const Dlss::FeatureDesc desc{w, h, ow, oh, Dlss::QualityForScale(float(ow) / float(w)),
+                                     true};
+        if (!dlss->HasFeature(desc)) {
+            scheduler.WaitSubmitted();
+            dlss->ReleaseFeature();
+            ok = dlss->CreateFeature(cmdbuf, desc);
+            reset = true;
+            std::printf("Order DLSS: feature %ux%u -> %ux%u quality %d %s\n", w, h, ow, oh,
+                        desc.quality, ok ? "created" : "FAILED");
+        }
     }
-    if (ok) {
+    if (ok && !use_fsr4) {
         ok = dlss->Evaluate(cmdbuf, {
             .color = {vk::Image(color_image), *color_view, vk::Format::eR16G16B16A16Sfloat,
                       vk::ImageAspectFlagBits::eColor, w, h},
@@ -460,7 +488,8 @@ bool OrderDlss::Replace(std::span<const VideoCore::ImageId> images, std::span<co
     }
     if (!ok) {
         // Nothing was written to the game's output yet: its own resolve runs this frame.
-        std::printf("Order DLSS: evaluation failed; the game's resolve takes over\n");
+        std::printf("Order DLSS: %s evaluation failed; the game's resolve takes over\n",
+                    use_fsr4 ? "FSR 4" : "DLSS");
         failed = true;
         return false;
     }
@@ -487,6 +516,51 @@ bool OrderDlss::Replace(std::span<const VideoCore::ImageId> images, std::span<co
                     velocity_scale);
     }
     return true;
+}
+
+bool OrderDlss::ProviderAvailable() const {
+    if (use_fsr4) {
+        return fsr4 && !fsr4->Fatal();
+    }
+    const Dlss* dlss = Dlss::Get();
+    return dlss && dlss->Available();
+}
+
+bool OrderDlss::RecordFsr4(vk::CommandBuffer cmdbuf, u32 w, u32 h, u32 ow, u32 oh,
+                           float frame_ms) {
+    auto& settings = BbSettings::Get();
+    // The game jitters its own projection and the prepared motion already follows it, as
+    // for DLSS (jitter 0). Depth is standard (0 near), as the provider's context expects.
+    const bool ok = fsr4->Record({
+        .cmdbuf = cmdbuf,
+        .color = {vk::Image(color_image), *color_view, w, h},
+        .depth = {vk::Image(depth_image), *depth_view, w, h},
+        .motion = {vk::Image(motion_image), *motion_view, w, h},
+        .output = {vk::Image(output_image), *output_view, ow, oh},
+        .render_width = w,
+        .render_height = h,
+        .preset = mode_preset,
+        .jitter = {0.0f, 0.0f},
+        .frame_ms = frame_ms,
+        .near_plane = 0.1f,
+        .far_plane = 3000.0f,
+        .vertical_fov = 0.75f,
+        .sharpness = std::min(settings.sharpness.load(), 1.0f),
+        .sharpen = settings.sharpen.load(),
+        .reset = reset,
+        .auto_exposure = settings.fsr4_auto_exposure.load(),
+    });
+    static std::string shown;
+    if (const char* problem = fsr4->Problem(); problem && shown != problem) {
+        shown = problem;
+        std::printf("Order FSR 4: %s%s\n", problem, fsr4->Fatal() ? " (off for this session)" : "");
+        static std::string kept;
+        kept = shown;
+        settings.fsr4_problem = kept.c_str();
+    } else if (!problem && ok) {
+        settings.fsr4_problem = nullptr;
+    }
+    return ok;
 }
 
 } // namespace Vulkan

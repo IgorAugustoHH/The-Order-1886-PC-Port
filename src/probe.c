@@ -373,6 +373,16 @@ static void apply_patches(const char *path, Segment *segments, uint64_t ns, cons
  * released before the new process opens its own. */
 void runtime_restart(void) {
     fflush(NULL);
+    /* TOport 0.2.0: run.py (the parent, waiting for this process) starts the game again when
+     * it ends with BB_RESTART_EXIT_CODE: the settings were saved, the GPU device is released by
+     * the exit, and the new launch reads bbport.ini again. Nothing is replaced while the GPU
+     * threads still run (the exec below closed their device under them on Linux: exit 23). */
+    const char *code_text=getenv("BB_RESTART_EXIT_CODE");
+    if (code_text && *code_text) {
+        puts("Runtime: restarting (exit for run.py)");
+        fflush(NULL);
+        _exit(atoi(code_text));
+    }
 #ifdef _WIN32
     /* run.py sets BB_RESTART_COMMAND: the launch command line, started again (new patches). */
     const char *command=getenv("BB_RESTART_COMMAND");
@@ -395,7 +405,13 @@ void runtime_restart(void) {
      * launch again (settings from bbport.ini), waiting for this process (--after). Without it
      * (run.sh), the port's own script. */
     const char *command=getenv("BB_RESTART_COMMAND");
-    syscall(SYS_close_range, 3u, ~0u, 0u);
+    /* TOport 0.2.0: close-on-exec, not closed now. The GPU thread keeps running until exec;
+     * closing the DRM fd under it made its next semaphore query fail (ErrorUnknown) and the
+     * game stop with exit 23 before the restart (menu "Apply and restart" in game). */
+#ifndef CLOSE_RANGE_CLOEXEC
+#define CLOSE_RANGE_CLOEXEC (1U << 2)
+#endif
+    syscall(SYS_close_range, 3u, ~0u, CLOSE_RANGE_CLOEXEC);
     if (command && *command) {
         puts("Runtime: restarting through run.py");
         fflush(NULL);

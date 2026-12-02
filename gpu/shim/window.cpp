@@ -1,4 +1,5 @@
 // bbport: SDL3 window for the Vulkan swapchain (X11 or Wayland).
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include "common/logging/log.h"
 #include "sdl_window.h"
 #include "bbport_overlay.h"
+#include "bbport_settings.h"
 
 // TOport: mouse look. While the game has the mouse (window focused, no menu or text entry),
 // relative mode hides and holds the cursor and the motion is summed here for runtime_pad.c,
@@ -23,6 +25,39 @@ bool MouseEnabled() {
         return !(env && env[0] == '0');
     }();
     return enabled;
+}
+
+// TOport 0.2.0: the menu's display mode (BbSettings::display_mode), applied by the window
+// thread: 0 a window at the chosen resolution, 1 fullscreen (borderless, desktop mode).
+int applied_display_mode = -1;
+int applied_screen_res = -1;
+
+void ApplyDisplayMode(SDL_Window* window, int mode, int screen) {
+    const int w = BbSettings::ScreenWidths[screen], h = BbSettings::ScreenHeights[screen];
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+    if (mode == 0) {
+        // Window: the chosen size, kept inside the screen's usable area.
+        SDL_Rect usable{};
+        int ww = w, wh = h;
+        if (SDL_GetDisplayUsableBounds(display, &usable) && usable.w > 0 && usable.h > 0) {
+            ww = std::min(w, usable.w);
+            wh = std::min(h, usable.h);
+        }
+        SDL_SetWindowFullscreen(window, false);
+        SDL_SetWindowBordered(window, true);
+        SDL_SetWindowSize(window, ww, wh);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        std::printf("Window: window %dx%d (chosen %dx%d)\n", ww, wh, w, h);
+    } else {
+        // As the Zelda 64 recompilations: fullscreen is the desktop's own mode (nullptr, i.e.
+        // borderless), never a video mode change. Exclusive mode left the desktop at its mode
+        // when the game ended through a restart (Linux Mint stuck at 4K).
+        SDL_SetWindowFullscreenMode(window, nullptr);
+        SDL_SetWindowFullscreen(window, true);
+        std::printf("Window: fullscreen (borderless) at the desktop resolution (image %dx%d)\n", w, h);
+    }
+    SDL_SyncWindow(window);
+    std::fflush(stdout);
 }
 } // namespace
 
@@ -74,9 +109,11 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     const char* fullscreen = std::getenv("BB_FULLSCREEN");
     // BB_FULLSCREEN: 1 borderless fullscreen (desktop mode), 2 exclusive fullscreen at the
     // display mode closest to the game's size (as shadPS4's "Exclusive" mode).
-    const bool exclusive = fullscreen && fullscreen[0] == '2';
+    // TOport 0.2.0: as Longshot, fullscreen is always the desktop's (borderless): "2"
+    // (the old exclusive mode) opens borderless too; the monitor's video mode never changes.
+    const bool exclusive = false;
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN,
-                           fullscreen && fullscreen[0] == '1');
+                           fullscreen && (fullscreen[0] == '1' || fullscreen[0] == '2'));
     base_title = title;
     window = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
@@ -95,6 +132,11 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
         SDL_SetWindowFullscreen(window, true);
         SDL_SyncWindow(window);
     }
+
+    // TOport 0.2.0: the mode and size from bbport.ini (display_mode, screen_res) are applied by
+    // the first PollEvents (window size, exclusive video mode); borderless already fits.
+    applied_display_mode = fullscreen && (fullscreen[0] == '1' || fullscreen[0] == '2') ? 1 : 0;
+    applied_screen_res = applied_display_mode == 1 ? BbSettings::Get().screen_res.load() : -1;
 
     const char* driver = SDL_GetCurrentVideoDriver();
     const SDL_PropertiesID wp = SDL_GetWindowProperties(window);
@@ -159,6 +201,17 @@ bool WindowSDL::PollEvents() {
     }
     if (!text_active) {
         BbOverlay::UpdateTextInput(window);
+    }
+    {
+        const auto& settings = BbSettings::Get();
+        const int mode = settings.display_mode.load();
+        const int screen = std::clamp(settings.screen_res.load(), 0, BbSettings::ScreenCount - 1);
+        // Borderless keeps the desktop resolution: only the mode change matters there.
+        if (mode != applied_display_mode || (mode != 1 && screen != applied_screen_res)) {
+            applied_display_mode = mode;
+            applied_screen_res = screen;
+            ApplyDisplayMode(window, mode, screen);
+        }
     }
     if (MouseEnabled()) {
         const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;

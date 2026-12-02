@@ -47,6 +47,9 @@ ldd "$dest/bin/bb-probe.exe" | awk '/\/clang64\/bin\// {print $3}' | sort -u | w
 done
 cp launcher/loading_*.bmp "$dest/bin/"
 cp -r scripts patches "$dest/"
+# TOport 0.2.0: AMD FSR 4 (v07 INT8 model, built from AMD's MIT-licensed FidelityFX source; its
+# LICENSE-FSR4-v07.txt comes along) for the FSR 4 modes; tools/fetch_fsr4_assets.sh fetches it.
+[[ -d fsr4_shaders ]] && cp -r fsr4_shaders "$dest/"
 cp run.py LICENSE "$dest/"
 cp packaging/windows/LEIA-ME-TOport.txt "$dest/"
 if [[ -f out/bbport_dlss.dll && -f out/nvngx_dlss.dll ]]; then

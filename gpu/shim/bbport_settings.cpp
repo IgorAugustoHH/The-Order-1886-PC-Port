@@ -17,6 +17,8 @@ const char* Path() {
     return env && env[0] ? env : "bbport.ini";
 }
 
+bool screen_res_read = false; ///< bbport.ini had screen_res (else it follows order_output)
+
 float Clamp(float v, float lo, float hi) {
     return std::clamp(v, lo, hi);
 }
@@ -52,6 +54,17 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.debug_view = std::clamp(i, 0, DebugViewCount - 1);
     } else if (key == "show_fps") {
         v.show_fps = i != 0;
+    } else if (key == "overlay_detail") {
+        v.overlay_detail = i != 0;
+    } else if (key == "display_mode") {
+        v.display_mode = i == 0 ? 0 : 1; // TOport 0.2.0: no exclusive mode (2 -> borderless)
+    } else if (key == "screen_res") {
+        for (int r = 0; r < ScreenCount; ++r) {
+            if (value == std::to_string(ScreenWidths[r]) + "x" + std::to_string(ScreenHeights[r])) {
+                v.screen_res = r;
+                screen_res_read = true;
+            }
+        }
     } else if (key == "spatial_fsr1") {
         v.spatial_fsr1 = i != 0;
     } else if (key == "fsr4_auto_exposure") {
@@ -159,6 +172,15 @@ void Load() {
             Set(v, key, value);
         }
     }
+    // TOport 0.2.0: screen_res is only the window's size; the upscale is order_output (its own
+    // row, on top of the game image). An older bbport.ini without it: a 1920x1080 window.
+    if (!screen_res_read) {
+        v.screen_res = 1;
+    }
+    // The window is created with BB_FULLSCREEN (run.py takes it from display_mode).
+    if (const char* env = std::getenv("BB_FULLSCREEN"); env && env[0]) {
+        Set(v, "display_mode", env);
+    }
     v.startup_preset = v.preset;
     v.startup_upscaler = v.upscaler;
     v.startup_object_motion = v.object_motion;
@@ -176,21 +198,27 @@ void Load() {
     v.startup_photo_camera = v.photo_camera;
     v.startup_fast_loading = v.fast_loading;
     v.startup_preload_shaders = v.preload_shaders;
+    v.startup_order_ultrawide = v.order_ultrawide;
 }
 
 bool OrderNeedsRestart() {
     const auto& v = Get();
+    // TOport 0.2.0: the window (display_mode, screen_res) applies at once; the upscale and its
+    // upscaler (as Longshot's output resolution) take a restart.
     return v.order_aa != v.startup_order_aa || v.order_resolution != v.startup_order_resolution ||
            v.order_output != v.startup_order_output ||
            (v.order_output != 1080 && v.order_upscaler != v.startup_order_upscaler) ||
            v.game_language != v.startup_game_language ||
            v.photo_camera != v.startup_photo_camera || v.fast_loading != v.startup_fast_loading ||
-           v.preload_shaders != v.startup_preload_shaders;
+           v.preload_shaders != v.startup_preload_shaders ||
+           v.order_ultrawide != v.startup_order_ultrawide;
 }
 
 const char* OrderAaName(int mode) {
-    static constexpr const char* names[OrderAaCount] = {"game", "dlaa", "quality", "balanced",
-                                                        "performance", "ultra"};
+    static constexpr const char* names[OrderAaCount] = {
+        "game",          "dlaa",          "quality",          "balanced",
+        "performance",   "ultra",         "fsr4",             "fsr4_quality",
+        "fsr4_balanced", "fsr4_performance", "fsr4_ultra"};
     return names[std::clamp(mode, 0, OrderAaCount - 1)];
 }
 
@@ -283,13 +311,21 @@ void Save() {
     std::fprintf(file, "order_aspect=%s\n", v.order_ultrawide.load() ? "ultrawide" : "ps4");
     std::fprintf(file, "motion_blur=%d\ndof=%d\n", int(v.order_motion_blur.load()),
                  int(v.order_dof.load()));
+    std::fprintf(file, "overlay_detail=%d\ndisplay_mode=%d\nscreen_res=%dx%d\n",
+                 int(v.overlay_detail.load()), v.display_mode.load(),
+                 ScreenWidths[v.screen_res.load()], ScreenHeights[v.screen_res.load()]);
     std::fprintf(file, "order_output=%d\norder_upscaler=%s\n", v.order_output.load(),
                  upscaler == UpscalerFsr3     ? "fsr3"
                  : upscaler == UpscalerFsr4   ? "fsr4"
                  : upscaler == UpscalerFsr411 ? "fsr411"
                  : upscaler == UpscalerOff    ? "off"
                                               : "dlss");
-    std::fclose(file);
+    const bool ok = std::fclose(file) == 0;
+    // TOport 0.2.0: every save in the log (menu, F9), with the choices that need a restart.
+    std::printf("Settings: %s %s (order_aa=%s order_output=%d fps_limit=%u)\n",
+                ok ? "saved" : "FAILED to write", Path(), OrderAaName(v.order_aa),
+                v.order_output.load(), v.fps_limit.load());
+    std::fflush(stdout);
 }
 
 float PresetScale(int preset) {

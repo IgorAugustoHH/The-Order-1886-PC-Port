@@ -253,8 +253,12 @@ extern "C" int bbgpu_init(const BbGpuConfig* config) {
             SDL_Delay(2);
         }
         LOG_INFO(Frontend, "Window closed by user");
+        // TOport 0.2.0: the menu's Restart/Quit close the window this way too; 75 asks run.py
+        // to start the game again.
+        const int code = BbOverlay::ExitCode();
+        std::printf("Window: closed (exit code %d)\n", code);
         std::fflush(stdout);
-        std::_Exit(0);
+        std::_Exit(code);
     });
     g_window_thread.detach();
     {
