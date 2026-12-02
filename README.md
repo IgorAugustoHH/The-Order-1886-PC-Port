@@ -18,11 +18,12 @@ sem scripts de configuração: você aponta a pasta do seu jogo e clica em JOGAR
 **[⬇ Baixar a versão mais recente](https://github.com/IgorAugustoHH/The-Order-1886-PC-Port/releases/latest)** ·
 **⭐ Gostou? Deixe uma estrela no topo da página, isso ajuda o projeto a ser encontrado.**
 
-## v0.1.7: atualização de Halloween / Halloween update
-[![TOport v0.1.7 no YouTube / TOport v0.1.7 on YouTube](https://img.youtube.com/vi/HUpJmWgzhnk/maxresdefault.jpg)](https://www.youtube.com/watch?v=HUpJmWgzhnk)
+## v0.2.0: atualização de Natal / Christmas update
+[![TOport v0.2.0 no YouTube / TOport v0.2.0 on YouTube](https://img.youtube.com/vi/p8O36HFa1lY/maxresdefault.jpg)](https://www.youtube.com/watch?v=p8O36HFa1lY)
 
-*Iluminação global corrigida, áudio melhorado e mouse estilo shooter. Clique para assistir no YouTube. /
-Global illumination fixed, improved audio and shooter-style mouse. Click to watch on YouTube.*
+*AMD e Intel jogáveis, AMD FSR 4 e um menu novo no estilo do Longshot, em AMD no Linux a 120 FPS. Clique
+para assistir no YouTube. / AMD and Intel playable, AMD FSR 4 and a new Longshot-style menu, on AMD under
+Linux at 120 FPS. Click to watch on YouTube.*
 
 ## 🎄 300 estrelas: obrigado! / 300 stars: thank you!
 *Cada issue, log e vídeo de vocês virou correção. A v0.2.0 é o presente de fim de ano: AMD, Intel, Linux,
