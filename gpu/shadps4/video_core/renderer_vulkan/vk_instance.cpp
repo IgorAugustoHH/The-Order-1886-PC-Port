@@ -9,6 +9,7 @@
 #include "common/debug.h"
 #include "common/types.h"
 #include "imgui/renderer/imgui_core.h"
+#include "shader_recompiler/profile.h"
 #include "sdl_window.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/bb_vram_report.h"
@@ -173,6 +174,12 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
     format_properties = GetFormatProperties(physical_device);
     properties = physical_device.getProperties();
     memory_properties = physical_device.getMemoryProperties();
+    // bbport (TOport 0.2.0): the GPU vendor picks the shader path (Shader::AmdFixesEnabled):
+    // NVIDIA keeps the v0.1.7 code, AMD and others get the AMD fixes.
+    Shader::GpuVendorId().store(properties.vendorID, std::memory_order_relaxed);
+    std::printf("GPU path: %s (vendor 0x%04x)%s\n",
+                Shader::AmdFixesEnabled() ? "AMD fixes" : "NVIDIA (v0.1.7 shaders)",
+                properties.vendorID, std::getenv("BB_AMD_FIXES") ? " [BB_AMD_FIXES]" : "");
     CollectDeviceParameters();
     ASSERT_MSG(properties.apiVersion >= TargetVulkanApiVersion,
                "Vulkan {}.{} is required, but only {}.{} is supported by device!",

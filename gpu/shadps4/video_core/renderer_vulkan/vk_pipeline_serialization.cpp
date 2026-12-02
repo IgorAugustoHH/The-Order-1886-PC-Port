@@ -33,8 +33,20 @@ namespace Serialization {
 // bbport: 10 = + upstream #5348 indirect ids, #5352 sharp pattern; 11 = 2-byte element buffers
 // read by word and FMask reads with 4 components. BB_U16_OFFSETS=0 (A/B tests) gets its own
 // version, so its shaders never mix with the default ones in the cache.
-static const u32 ShaderBinaryVersion = Shader::U16OffsetsEnabled() ? 11u : 1011u;
-static constexpr u32 ShaderMetaVersion = 14u; // SRT recovery ABI; 14: user data of the right draw in compile-thread copies (older entries carry a later draw's)
+// TOport 0.2.0: those changes are the AMD path only (Shader::AmdFixesEnabled). NVIDIA keeps
+// the v0.1.7 versions (10 and meta 13), so its shaders and its existing cache stay as released.
+// Functions, not constants: the GPU vendor is known only once the Vulkan instance exists.
+static u32 ShaderBinaryVersion() {
+    if (!Shader::AmdFixesEnabled()) {
+        return 10u;
+    }
+    return Shader::U16OffsetsEnabled() ? 11u : 1011u;
+}
+// SRT recovery ABI; 14: user data of the right draw in compile-thread copies (older entries
+// carry a later draw's). AMD path only; NVIDIA keeps 13.
+static u32 ShaderMetaVersion() {
+    return Shader::AmdFixesEnabled() ? 14u : 13u;
+}
 static constexpr u32 PipelineKeyVersion = 6u; // bbport: stage hashes are content keys
 } // namespace Serialization
 
@@ -56,8 +68,8 @@ u64 PermutationContentKey(u64 pgm_hash, const Shader::StageSpecialization& spec,
     Serialization::Archive ar;
     spec.Serialize(ar);
     const auto bytes = ar.TakeOff();
-    const u64 seed = pgm_hash ^ (u64{Serialization::ShaderMetaVersion} << 48) ^
-                     (u64{Serialization::ShaderBinaryVersion} << 32) ^
+    const u64 seed = pgm_hash ^ (u64{Serialization::ShaderMetaVersion()} << 48) ^
+                     (u64{Serialization::ShaderBinaryVersion()} << 32) ^
                      (u64{reader_revision} << 16);
     return XXH3_64bits_withSeed(bytes.data(), bytes.size(), seed) | 1; // never 0
 }
@@ -218,8 +230,8 @@ u64 RegisterShaderMeta(const Shader::Info& info,
     Serialization::Archive ar;
     Serialization::Writer meta{ar};
 
-    meta.Write(Serialization::ShaderMetaVersion);
-    meta.Write(Serialization::ShaderBinaryVersion);
+    meta.Write(Serialization::ShaderMetaVersion());
+    meta.Write(Serialization::ShaderBinaryVersion());
 
     meta.Write(content_key);
     meta.Write(perm_idx); // informative: the loader assigns its own index
@@ -248,13 +260,13 @@ static bool LoadShaderMetaUnchecked(Serialization::Archive& ar, Shader::Info& in
 
     u32 meta_version{};
     meta.Read(meta_version);
-    if (meta_version != Serialization::ShaderMetaVersion && meta_version != 12u) {
+    if (meta_version != Serialization::ShaderMetaVersion() && meta_version != 12u) {
         return false;
     }
 
     u32 binary_version{};
     meta.Read(binary_version);
-    if (binary_version != Serialization::ShaderBinaryVersion) {
+    if (binary_version != Serialization::ShaderBinaryVersion()) {
         return false;
     }
 
@@ -386,8 +398,8 @@ static void ExportPipelineMap(const char* out_path) {
                     u64 stored_key{};
                     meta.Read(meta_version);
                     meta.Read(binary_version);
-                    if ((meta_version != Serialization::ShaderMetaVersion && meta_version != 12u) ||
-                        binary_version != Serialization::ShaderBinaryVersion) {
+                    if ((meta_version != Serialization::ShaderMetaVersion() && meta_version != 12u) ||
+                        binary_version != Serialization::ShaderBinaryVersion()) {
                         ++old_version;
                         return;
                     }
@@ -634,8 +646,8 @@ void PipelineCache::StartDiskProgramIndex() {
                 size_t perm_idx{};
                 meta.Read(meta_version);
                 meta.Read(binary_version);
-                if ((meta_version != Serialization::ShaderMetaVersion && meta_version != 12u) ||
-                    binary_version != Serialization::ShaderBinaryVersion) {
+                if ((meta_version != Serialization::ShaderMetaVersion() && meta_version != 12u) ||
+                    binary_version != Serialization::ShaderBinaryVersion()) {
                     return;
                 }
                 meta.Read(perm_hash);

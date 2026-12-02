@@ -25,6 +25,7 @@
 #include "core/emulator_settings.h"
 #include "shader_recompiler/backend/spirv/emit_spirv.h"
 #include "shader_recompiler/info.h"
+#include "shader_recompiler/profile.h"
 #include "shader_recompiler/recompiler.h"
 #include "shader_recompiler/runtime_info.h"
 #include "video_core/amdgpu/liverpool.h"
@@ -66,8 +67,12 @@ u64 AvailableRamMiB() {
 /// shader and the pipeline layout built from the copy: "vs_img32" at the sampler's binding and
 /// "vs_samp0" past the layout (Whitechapel). NVIDIA drew anyway; RADV read a binding outside
 /// the layout and crashed (radv_nir_lower_immediate_samplers) or faulted the GPU.
+/// TOport 0.2.0: AMD path only (Shader::AmdFixesEnabled); NVIDIA keeps v0.1.7's plain copy.
 std::unique_ptr<Shader::Info> SnapshotInfo(const Shader::Info& live) {
     auto copy = std::make_unique<Shader::Info>(live);
+    if (!Shader::AmdFixesEnabled()) {
+        return copy;
+    }
     const auto flat = live.FlatUserData();
     copy->flattened_ud_buf.assign(flat.begin(), flat.end());
     copy->pgm_base = live.ProgramBase();

@@ -299,8 +299,13 @@ void PatchImageSharp(const ResourceDiscovery& resource, Info& info, Descriptors&
             // vec2). NVIDIA's driver took it silently, RADV's spirv_to_nir rejected it and the
             // driver crashed (The Order compute shader 0x804aeead, a garbage T# that decodes as
             // an FMask format). Missing components read as 0, as on the hardware.
-            inst.ReplaceUsesWith(
-                ir.CompositeConstruct(fmaskx, fmasky, ir.Imm32(0.f), ir.Imm32(0.f)));
+            // TOport 0.2.0: AMD path only; NVIDIA keeps the v0.1.7 shader.
+            if (AmdFixesEnabled()) {
+                inst.ReplaceUsesWith(
+                    ir.CompositeConstruct(fmaskx, fmasky, ir.Imm32(0.f), ir.Imm32(0.f)));
+            } else {
+                inst.ReplaceUsesWith(ir.CompositeConstruct(fmaskx, fmasky));
+            }
             return;
         }
         case IR::Opcode::ImageQueryLod:

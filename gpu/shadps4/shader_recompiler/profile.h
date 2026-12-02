@@ -3,20 +3,45 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdlib>
 #include "common/types.h"
 
 namespace Shader {
 
+/// bbport: PCI vendor of the GPU the game runs on, set by Vulkan::Instance once it picks the
+/// physical device (0 until then).
+inline std::atomic<u32>& GpuVendorId() {
+    static std::atomic<u32> id{0};
+    return id;
+}
+
+/// bbport (TOport 0.2.0): the AMD path. The fixes made for AMD (FMask reads with 4 components,
+/// 2-byte buffers read by word, compile-thread copies with the asking draw's user data, no
+/// reduced scene without DLSS) only run on AMD and other non-NVIDIA GPUs (Intel). NVIDIA keeps
+/// the v0.1.7 code and shader cache versions, as it was tested and released.
+/// BB_AMD_FIXES=1 or 0 forces either path (A/B tests).
+inline bool AmdFixesEnabled() {
+    static const int forced = [] {
+        const char* env = std::getenv("BB_AMD_FIXES");
+        return env && env[0] ? (env[0] != '0' ? 1 : 0) : -1;
+    }();
+    if (forced >= 0) {
+        return forced == 1;
+    }
+    return GpuVendorId().load(std::memory_order_relaxed) != 0x10DE;
+}
+
 /// bbport: buffers of 2-byte elements read by 16-bit word, so the 2-byte part of their guest
-/// offset is kept where the storage alignment is 4 (AMD). BB_U16_OFFSETS=0 turns it off for
-/// A/B tests; the shader cache version follows it, so both builds of a shader never mix.
+/// offset is kept where the storage alignment is 4 (AMD). AMD path only (AmdFixesEnabled);
+/// BB_U16_OFFSETS=0 turns it off for A/B tests; the shader cache version follows it, so both
+/// builds of a shader never mix.
 inline bool U16OffsetsEnabled() {
-    static const bool value = [] {
+    static const bool env_on = [] {
         const char* env = std::getenv("BB_U16_OFFSETS");
         return !env || env[0] != '0';
     }();
-    return value;
+    return env_on && AmdFixesEnabled();
 }
 
 struct Profile {
